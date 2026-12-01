@@ -1,32 +1,33 @@
-#include <algorithm>
-#include <array>
-#include <cmath>
+#include <cstdlib>
 #include <ctime>
 #include <iostream>
-#include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 struct SecretCode {
-    std::array<int, 4> digits{};
+    int digits[4];
 
-    SecretCode() = default;
+    SecretCode() {
+        for (int i = 0; i < 4; i++) {
+            digits[i] = 0;
+        }
+    }
 
-    explicit SecretCode(int value) {
+    SecretCode(int value) {
         setFromInt(value);
     }
 
     void setFromInt(int value) {
-        for (int idx = 0; idx < 4; ++idx) {
-            int divisor = static_cast<int>(std::pow(10, 3 - idx));
-            digits[idx] = (value / divisor) % 10;
-        }
+        digits[0] = (value / 1000) % 10;
+        digits[1] = (value / 100) % 10;
+        digits[2] = (value / 10) % 10;
+        digits[3] = value % 10;
     }
 
-    bool hasUniqueDigits() const {
-        for (int i = 0; i < 4; ++i) {
-            for (int j = i + 1; j < 4; ++j) {
+    bool hasUniqueDigits() {
+        for (int i = 0; i < 4; i++) {
+            for (int j = i + 1; j < 4; j++) {
                 if (digits[i] == digits[j]) {
                     return false;
                 }
@@ -35,38 +36,35 @@ struct SecretCode {
         return true;
     }
 
-    std::string str() const {
-        std::string res;
-        for (int idx = 0; idx < 4; ++idx) {
-            res += std::to_string(digits[idx]);
+    std::string str() {
+        std::string res = "";
+        for (int i = 0; i < 4; i++) {
+            res += std::to_string(digits[i]);
         }
         return res;
-    }
-
-    bool operator==(const SecretCode& other) const {
-        return digits == other.digits;
     }
 };
 
 int generateRandomNumber() {
-    return std::rand() % 10000;
+    return 1000 + std::rand() % 9000;
 }
 
-std::pair<int, int> evaluateGuess(const SecretCode& secret, const SecretCode& attempt) {
+std::pair<int, int> evaluateGuess(SecretCode secret, SecretCode attempt) {
     int bulls = 0;
     int cows = 0;
 
-    for (int i = 0; i < 4; ++i) {
-        for (int j = 0; j < 4; ++j) {
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
             if (secret.digits[i] == attempt.digits[j]) {
                 if (i == j) {
-                    ++bulls;
+                    bulls++;
                 } else {
-                    ++cows;
+                    cows++;
                 }
             }
         }
     }
+
     return {bulls, cows};
 }
 
@@ -76,7 +74,7 @@ public:
     SecretCode previousMove;
 
     KnuthSolver() {
-        for (int val = 1023; val <= 9876; ++val) {
+        for (int val = 1023; val <= 9876; val++) {
             SecretCode code(val);
             if (code.hasUniqueDigits()) {
                 pool.push_back(code);
@@ -91,7 +89,7 @@ public:
         }
 
         if (pool.size() <= 2) {
-            previousMove = pool.front();
+            previousMove = pool[0];
             return previousMove.str();
         }
 
@@ -101,22 +99,31 @@ public:
         }
 
         int minWorstCase = 10000;
-        SecretCode optimalCode = pool.front();
-        std::size_t limit = std::min(pool.size(), std::size_t(60));
+        SecretCode optimalCode = pool[0];
 
-        for (std::size_t i = 0; i < limit; ++i) {
-            const auto& candidate = pool[i];
-            std::map<std::pair<int, int>, int> distribution;
+        int poolSize = pool.size();
+        int limit = poolSize;
+        if (limit > 60) {
+            limit = 60;
+        }
 
-            for (const auto& target : pool) {
-                auto score = evaluateGuess(candidate, target);
-                distribution[score]++;
+        for (int i = 0; i < limit; i++) {
+            SecretCode candidate = pool[i];
+
+            // Таблица 5x5 для подсчета исходов: counts[быки][коровы]
+            int counts[5][5] = {};
+
+            for (int j = 0; j < poolSize; j++) {
+                std::pair<int, int> score = evaluateGuess(candidate, pool[j]);
+                counts[score.first][score.second]++;
             }
 
             int worstCase = 0;
-            for (const auto& entry : distribution) {
-                if (entry.second > worstCase) {
-                    worstCase = entry.second;
+            for (int b = 0; b <= 4; b++) {
+                for (int c = 0; c <= 4; c++) {
+                    if (counts[b][c] > worstCase) {
+                        worstCase = counts[b][c];
+                    }
                 }
             }
 
@@ -132,13 +139,16 @@ public:
 
     void prunePool(int bulls, int cows) {
         std::vector<SecretCode> remaining;
-        for (const auto& item : pool) {
-            auto score = evaluateGuess(previousMove, item);
+        int poolSize = pool.size();
+
+        for (int i = 0; i < poolSize; i++) {
+            std::pair<int, int> score = evaluateGuess(previousMove, pool[i]);
             if (score.first == bulls && score.second == cows) {
-                remaining.push_back(item);
+                remaining.push_back(pool[i]);
             }
         }
-        pool = std::move(remaining);
+
+        pool = remaining;
     }
 };
 
@@ -158,7 +168,7 @@ void runSession() {
     while (true) {
         std::cout << "Move " << turn << ". Your move: ";
 
-        unsigned int rawInput = 0;
+        int rawInput = 0;
         if (!(std::cin >> rawInput)) {
             std::cout << "Invalid input. Try again.\n";
             std::cin.clear();
@@ -172,15 +182,16 @@ void runSession() {
             continue;
         }
 
-        SecretCode playerAttempt(static_cast<int>(rawInput));
-        auto playerScore = evaluateGuess(aiSecret, playerAttempt);
-        ++turn;
+        SecretCode playerAttempt(rawInput);
+        std::pair<int, int> playerScore = evaluateGuess(aiSecret, playerAttempt);
+        turn++;
 
         if (playerScore.first == 4) {
             playerWon = true;
             std::cout << "User Win!\n";
         } else {
-            std::cout << "Bulls: " << playerScore.first << " Cows: " << playerScore.second << '\n';
+            std::cout << "Bulls: " << playerScore.first
+                      << " Cows: " << playerScore.second << '\n';
         }
 
         std::cout << "My move. Is it " << ai.nextGuess() << "? (y/n): ";
@@ -216,12 +227,12 @@ void runSession() {
             return;
         }
 
-        ++turn;
+        turn++;
     }
 }
 
 int main() {
-    std::srand(static_cast<unsigned int>(std::time(nullptr)));
+    std::srand(std::time(0));
     runSession();
     return 0;
 }
